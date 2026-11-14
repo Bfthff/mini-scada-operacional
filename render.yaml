@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: mini-scada
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --chdir backend wsgi:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: MQTT_BROKER
+        value: broker.hivemq.com
+      - key: MQTT_PORT
+        value: "1883"
+      - key: SIMULADOR_INTERNO
+        value: "true"
+      - key: SIMULADOR_INTERVALO
+        value: "3.0"
+      - key: FLASK_DEBUG
+        value: "false"
