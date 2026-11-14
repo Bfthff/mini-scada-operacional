@@ -4,6 +4,8 @@ Sistema SCADA (*Supervisory Control and Data Acquisition*) em escala didática e
 
 O projeto suporta dois modos intercambiáveis na camada de campo (RTU): um **simulador de sensores em Python** para desenvolvimento e validação ponta a ponta sem hardware, e um **firmware para ESP32** pronto para integração com sensores físicos.
 
+> **Demo Online (Railway):** https://mini-scada-web-production.up.railway.app
+
 ---
 
 ## 1. O que o sistema faz
@@ -232,6 +234,8 @@ HTML (`templates/index.html`), estilos (`static/css/dashboard.css`) e lógica de
 ## 6. Deploy em Nuvem 24/7 (Render / Railway)
 
 Para disponibilizar o painel em uma URL pública (`https://...`) sem depender do seu computador ligado, o projeto já inclui suporte a produção com **Gunicorn** ([wsgi.py](backend/wsgi.py), [Procfile](Procfile) e [render.yaml](render.yaml)).
+
+**Ambiente em produção (Railway):** https://mini-scada-web-production.up.railway.app
 
 ### Como funciona na nuvem
 - **Servidor único multi-thread (`--workers 1 --threads 4`):** o Gunicorn executa **1 processo worker** com múltiplas threads HTTP para que todas as requisições compartilhem o mesmo cache em memória (`estado_scada`) e mantenham apenas uma assinatura MQTT por instância.
