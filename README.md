@@ -4,7 +4,8 @@ Sistema SCADA (*Supervisory Control and Data Acquisition*) em escala didática e
 
 O projeto suporta dois modos intercambiáveis na camada de campo (RTU): um **simulador de sensores em Python** para desenvolvimento e validação ponta a ponta sem hardware, e um **firmware para ESP32** pronto para integração com sensores físicos.
 
-> **Demo Online (Railway):** https://mini-scada-web-production.up.railway.app
+> - **Site Público (GitHub Pages — 100% gratuito e permanente):** https://bfthff.github.io/mini-scada-operacional/
+> - **Backend Live com MQTT + Flask (Railway):** https://mini-scada-web-production.up.railway.app
 
 ---
 
@@ -116,6 +117,11 @@ mini-scada/
 │       └── index.html                # Template HTML da IHM Web
 ├── simulator/
 │   └── simulate_sensors.py           # Simulador de RTU/sensores de campo via MQTT (com CLI)
+├── docs/                             # Versão estática pública para GitHub Pages
+│   ├── .nojekyll
+│   ├── index.html
+│   ├── css/dashboard.css
+│   └── js/dashboard.js
 └── firmware/
     └── esp32_scada/
         └── esp32_scada.ino           # Firmware Arduino/ESP32 (RTU física)
@@ -259,3 +265,9 @@ Para disponibilizar o painel em uma URL pública (`https://...`) sem depender do
    - `SIMULADOR_INTERVALO=3.0`
    - `FLASK_DEBUG=false`
 3. Gere o domínio público em **Settings → Networking → Generate Domain**.
+
+### Opção C — Demonstração Estática Gratuita (GitHub Pages em `docs/`)
+Para acesso público permanente sem custo de servidor nem expiração de créditos, a pasta [docs/](docs/) contém uma versão estática da IHM Web com RTU simulada no navegador (`temp_01` e `tensao_01` a cada 3 s, motor de alarmes, gráfico histórico e simulação manual de picos):
+1. No repositório do GitHub, acesse **Settings → Pages**.
+2. Em **Build and deployment**, selecione **Deploy from a branch**, branch `main` e pasta `/docs`.
+3. Acesse a URL pública gerada: https://bfthff.github.io/mini-scada-operacional/

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini-SCADA — Painel de Supervisão</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="./css/dashboard.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-title">MINI<span>·</span>SCADA <span class="topbar-subtitle">/ painel de supervisão</span></div>
+      <span class="mode-pill">GitHub Pages · RTU Simulada</span>
+    </div>
+    <div class="topbar-meta">
+      <span id="pulse-dot" class="pulse-dot"></span>
+      <span id="status-conexao">inicializando...</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="grid-pontos" class="grid"></section>
+
+    <section class="chart-panel">
+      <div class="chart-header">
+        <div class="chart-title">Histórico (últimas 50 leituras · 3 s)</div>
+        <div class="controls-bar">
+          <select id="seletor-ponto" aria-label="Selecionar ponto"></select>
+          <button id="btn-simular-alarme" type="button" class="btn btn-alarm">Simular Alarme</button>
+          <button id="btn-pausar" type="button" class="btn">Pausar</button>
+        </div>
+      </div>
+      <canvas id="grafico-historico"></canvas>
+    </section>
+
+    <section class="alarm-log-panel">
+      <div class="alarm-log-header">
+        <div class="chart-title">Eventos de Alarme Recentes</div>
+      </div>
+      <ul id="lista-alarmes" class="alarm-log-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer-bar">
+    <span>Arquitetura SCADA: ESP32 / RTU → MQTT → Motor de Alarmes → Historiador → IHM Web</span>
+    <a href="https://github.com/Bfthff/mini-scada-operacional" target="_blank" rel="noopener noreferrer">Código-fonte no GitHub</a>
+  </footer>
+
+  <script src="./js/dashboard.js"></script>
+</body>
+</html>
