@@ -9,6 +9,7 @@ import uuid
 import paho.mqtt.client as mqtt
 
 from config import MQTT_BROKER, MQTT_PORT, SIMULADOR_INTERVALO
+from core.pid import rastreador_solar
 
 PONTOS_SIMULADOS = [
     {"topico": "scada/temp_01/data", "base": 25.0, "ruido": 8.0, "chance_pico": 0.12, "pico": 68.0},
@@ -29,7 +30,7 @@ def _gerar_valor(ponto: dict, t: float) -> float:
 
 
 def _loop_simulador() -> None:
-    """Publica leituras periódicas no broker MQTT com reconexão automática."""
+    """Publica leituras periódicas e telemetria do rastreador solar PID via MQTT."""
     t = 0.0
     intervalo = max(0.5, SIMULADOR_INTERVALO)
 
@@ -49,6 +50,19 @@ def _loop_simulador() -> None:
                     info = client.publish(ponto["topico"], str(valor))
                     if info.rc != mqtt.MQTT_ERR_SUCCESS:
                         raise ConnectionError(f"Falha ao publicar (rc={info.rc})")
+
+                estado_solar = rastreador_solar.passo_simulacao(intervalo)
+                telemetria_solar = {
+                    "scada/angulo_sol/data": estado_solar["angulo_sol"],
+                    "scada/angulo_placa/data": estado_solar["angulo_placa"],
+                    "scada/potencia_solar/data": estado_solar["potencia_gerada"],
+                    "scada/erro_pid/data": estado_solar["erro_angular"],
+                }
+                for topico, valor in telemetria_solar.items():
+                    info = client.publish(topico, str(valor))
+                    if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                        raise ConnectionError(f"Falha ao publicar (rc={info.rc})")
+
                 t += intervalo
                 time.sleep(intervalo)
         except Exception as exc:

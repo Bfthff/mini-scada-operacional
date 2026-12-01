@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent
 MQTT_BROKER = os.getenv("MQTT_BROKER", "localhost")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_TOPICO_BASE = os.getenv("MQTT_TOPICO_BASE", "scada/#")
+MQTT_TOPICO_PID_CMD = os.getenv("MQTT_TOPICO_PID_CMD", "scada/pid/cmd")
 # Sufixo único evita colisão de sessão em brokers públicos (ex.: broker.hivemq.com)
 MQTT_CLIENT_ID = os.getenv("MQTT_CLIENT_ID", f"scada_backend_{uuid.uuid4().hex[:8]}")
 
@@ -42,6 +43,30 @@ CATALOGO_PONTOS = {
         "tipo": "analogico",
         "limites": (200.0, 240.0),
     },
+    "angulo_sol": {
+        "nome": "Ângulo do Sol — Setpoint",
+        "unidade": "°",
+        "tipo": "analogico",
+        "limites": (15.0, 165.0),
+    },
+    "angulo_placa": {
+        "nome": "Ângulo da Placa — Motor de Passo",
+        "unidade": "°",
+        "tipo": "analogico",
+        "limites": (15.0, 165.0),
+    },
+    "potencia_solar": {
+        "nome": "Potência Solar Gerada",
+        "unidade": "W",
+        "tipo": "analogico",
+        "limites": (50.0, 550.0),
+    },
+    "erro_pid": {
+        "nome": "Erro Angular PID",
+        "unidade": "°",
+        "tipo": "analogico",
+        "limites": (-10.0, 10.0),
+    },
 }
 
 
@@ -52,6 +77,10 @@ def _inferir_unidade(ponto: str) -> str:
         return "°C"
     if "tensao" in nome_lower:
         return "V"
+    if "angulo" in nome_lower or "erro" in nome_lower:
+        return "°"
+    if "potencia" in nome_lower:
+        return "W"
     return ""
 
 

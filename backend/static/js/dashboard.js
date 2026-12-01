@@ -1,10 +1,19 @@
-const REFRESH_MS = 3000;
+const REFRESH_MS = 2000;
 let chart = null;
 const pontosConhecidos = new Set();
+
+const PRESETS_PID = {
+  pid: { kp: 0.30, ki: 0.04, kd: 0.04 },
+  pi: { kp: 0.30, ki: 0.04, kd: 0.00 },
+  p: { kp: 0.35, ki: 0.00, kd: 0.00 },
+  subamortecido: { kp: 1.20, ki: 0.25, kd: 0.00 },
+};
 
 function formatarUnidade(ponto) {
   if (ponto.includes('temp')) return '°C';
   if (ponto.includes('tensao')) return 'V';
+  if (ponto.includes('angulo') || ponto.includes('erro')) return '°';
+  if (ponto.includes('potencia')) return 'W';
   return '';
 }
 
@@ -47,6 +56,88 @@ function criarCardPonto(p) {
 
   card.appendChild(footer);
   return card;
+}
+
+function atualizarDiagramaSolar(estado) {
+  const cx = 210;
+  const cy = 175;
+  const raioSol = 130;
+  const raioNormal = 72;
+
+  const radSol = (estado.angulo_sol * Math.PI) / 180;
+  const sunX = cx - raioSol * Math.cos(radSol);
+  const sunY = cy - raioSol * Math.sin(radSol);
+
+  const radPlaca = (estado.angulo_placa * Math.PI) / 180;
+  const normX = cx - raioNormal * Math.cos(radPlaca);
+  const normY = cy - raioNormal * Math.sin(radPlaca);
+  const rotacaoSvg = estado.angulo_placa - 90;
+
+  document.getElementById('svg-sol').setAttribute('transform', `translate(${sunX.toFixed(1)}, ${sunY.toFixed(1)})`);
+  const raioEl = document.getElementById('svg-raio-sol');
+  raioEl.setAttribute('x2', sunX.toFixed(1));
+  raioEl.setAttribute('y2', sunY.toFixed(1));
+
+  const normEl = document.getElementById('svg-normal-placa');
+  normEl.setAttribute('x2', normX.toFixed(1));
+  normEl.setAttribute('y2', normY.toFixed(1));
+
+  document.getElementById('svg-placa-grupo').setAttribute('transform', `rotate(${rotacaoSvg.toFixed(1)}, ${cx}, ${cy})`);
+
+  document.getElementById('pid-badge-modo').textContent =
+    `${estado.modo_controlador} · ${estado.modo.toUpperCase()}`;
+  document.getElementById('pid-val-sol').textContent = `${Number(estado.angulo_sol).toFixed(1)}°`;
+  document.getElementById('pid-val-placa').textContent = `${Number(estado.angulo_placa).toFixed(1)}°`;
+  document.getElementById('pid-val-erro').textContent =
+    `${Number(estado.erro_angular).toFixed(2)}° (${estado.ultimo_passos >= 0 ? '+' : ''}${estado.ultimo_passos} passos)`;
+  document.getElementById('pid-val-potencia').textContent =
+    `${Number(estado.potencia_gerada).toFixed(1)} W (fixa: ${Number(estado.potencia_fixa).toFixed(1)} W)`;
+
+  const setIfIdle = (id, val) => {
+    const el = document.getElementById(id);
+    if (document.activeElement !== el) el.value = val;
+  };
+
+  setIfIdle('slider-kp', estado.kp);
+  document.getElementById('label-kp').textContent = Number(estado.kp).toFixed(2);
+  setIfIdle('slider-ki', estado.ki);
+  document.getElementById('label-ki').textContent = Number(estado.ki).toFixed(2);
+  setIfIdle('slider-kd', estado.kd);
+  document.getElementById('label-kd').textContent = Number(estado.kd).toFixed(2);
+
+  setIfIdle('select-pid-modo', estado.modo);
+  document.getElementById('chk-sol-auto').checked = Boolean(estado.sol_auto);
+  setIfIdle('slider-sol', Math.round(estado.angulo_sol));
+  document.getElementById('label-sol').textContent = `${Math.round(estado.angulo_sol)}°`;
+  setIfIdle('slider-setpoint-manual', Math.round(estado.setpoint_manual));
+  document.getElementById('label-setpoint-manual').textContent = `${Math.round(estado.setpoint_manual)}°`;
+  document.getElementById('grupo-setpoint-manual').classList.toggle('hidden', estado.modo !== 'manual');
+}
+
+async function enviarComandoPid(payload) {
+  try {
+    const resp = await fetch('/api/pid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) return;
+    const estado = await resp.json();
+    atualizarDiagramaSolar(estado);
+  } catch (e) {
+    // erro tratado no ciclo de polling
+  }
+}
+
+async function atualizarEstadoPid() {
+  try {
+    const resp = await fetch('/api/pid');
+    if (!resp.ok) return;
+    const estado = await resp.json();
+    atualizarDiagramaSolar(estado);
+  } catch (e) {
+    // erro tratado em atualizarPontos
+  }
 }
 
 async function atualizarPontos() {
@@ -126,10 +217,62 @@ async function atualizarGrafico() {
   });
 }
 
+function registrarEventosPid() {
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const preset = PRESETS_PID[btn.dataset.preset];
+      if (preset) enviarComandoPid(preset);
+    });
+  });
+
+  ['kp', 'ki', 'kd'].forEach(param => {
+    const slider = document.getElementById(`slider-${param}`);
+    slider.addEventListener('input', () => {
+      document.getElementById(`label-${param}`).textContent = Number(slider.value).toFixed(2);
+    });
+    slider.addEventListener('change', () => {
+      enviarComandoPid({ [param]: Number(slider.value) });
+    });
+  });
+
+  document.getElementById('select-pid-modo').addEventListener('change', e => {
+    enviarComandoPid({ modo: e.target.value });
+  });
+
+  document.getElementById('chk-sol-auto').addEventListener('change', e => {
+    enviarComandoPid({ sol_auto: e.target.checked });
+  });
+
+  const sliderSol = document.getElementById('slider-sol');
+  sliderSol.addEventListener('input', () => {
+    document.getElementById('label-sol').textContent = `${sliderSol.value}°`;
+  });
+  sliderSol.addEventListener('change', () => {
+    enviarComandoPid({ sol_auto: false, angulo_sol_manual: Number(sliderSol.value) });
+  });
+
+  const sliderManual = document.getElementById('slider-setpoint-manual');
+  sliderManual.addEventListener('input', () => {
+    document.getElementById('label-setpoint-manual').textContent = `${sliderManual.value}°`;
+  });
+  sliderManual.addEventListener('change', () => {
+    enviarComandoPid({ modo: 'manual', setpoint_manual: Number(sliderManual.value) });
+  });
+
+  document.getElementById('btn-perturbacao').addEventListener('click', () => {
+    enviarComandoPid({ perturbacao: 15.0 });
+  });
+
+  document.getElementById('btn-reset-pid').addEventListener('click', () => {
+    enviarComandoPid({ resetar: true });
+  });
+}
+
 document.getElementById('seletor-ponto').addEventListener('change', atualizarGrafico);
+registrarEventosPid();
 
 async function loop() {
-  await atualizarPontos();
+  await Promise.all([atualizarPontos(), atualizarEstadoPid()]);
   await atualizarGrafico();
 }
 

@@ -1,10 +1,12 @@
-"""Rotas web da IHM e endpoints REST de supervisão e histórico."""
+"""Rotas web da IHM e endpoints REST de supervisão, histórico e controle PI/PID."""
 
 from flask import Blueprint, jsonify, render_template, request
 
 from config import CATALOGO_PONTOS, HISTORICO_LIMITE_MAX, HISTORICO_LIMITE_PADRAO
+from core.pid import rastreador_solar
 from core.state import estado_scada
 from infrastructure.historian import buscar_historico
+from infrastructure.mqtt_client import publicar_comando_pid
 
 scada_bp = Blueprint("scada", __name__)
 
@@ -37,3 +39,22 @@ def api_historico(ponto: str):
 def api_catalogo():
     """Retorna o catálogo configurado de pontos, unidades e limites operacionais."""
     return jsonify(CATALOGO_PONTOS)
+
+
+@scada_bp.route("/api/pid", methods=["GET", "POST"])
+def api_pid():
+    """Consulta ou atualiza os parâmetros e comandos do controlador PI/PID solar."""
+    if request.method == "GET":
+        return jsonify(rastreador_solar.obter_estado())
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"erro": "Payload JSON inválido."}), 400
+
+    try:
+        estado = rastreador_solar.configurar(payload)
+    except (TypeError, ValueError) as exc:
+        return jsonify({"erro": f"Parâmetros inválidos: {exc}"}), 400
+
+    publicar_comando_pid(payload)
+    return jsonify(estado)

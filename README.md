@@ -11,11 +11,12 @@ O projeto suporta dois modos intercambiáveis na camada de campo (RTU): um **sim
 
 ## 1. O que o sistema faz
 
-1. **Aquisição de Telemetria (`scada/<ponto>/data`)**: Dispositivos de campo (ESP32 ou simulador) publicam leituras periódicas em tópicos MQTT padronizados.
-2. **Processamento e Supervisão em Tempo Real**: Um driver MQTT em *background* consome os tópicos `scada/#`, interpreta os valores numéricos e atualiza o estado em memória de cada ponto supervisionado.
-3. **Motor de Alarmes**: Cada leitura é comparada contra limites operacionais (`min`, `max`) configurados no catálogo de pontos (`temp_01`: `10.0–60.0 °C`; `tensao_01`: `200.0–240.0 V`), classificando o ponto como `normal` ou `alarme`.
-4. **Historiador (*Historian*)**: Todas as leituras são persistidas com timestamp ISO-8601 no banco SQLite (`scada.db`), indexadas por ponto e ordem de chegada para consulta de séries temporais.
-5. **IHM Web Sinótica**: Painel web em modo escuro industrial que realiza *polling* periódico na API REST, exibe cards de status em tempo real com destaque visual para alarmes e renderiza gráficos históricos via Chart.js.
+1. **Aquisição de Telemetria (`scada/<ponto>/data`)**: Dispositivos de campo (ESP32 ou simulador) publicam leituras periódicas de **6 pontos** (`temp_01`, `tensao_01`, `angulo_sol`, `angulo_placa`, `potencia_solar` e `erro_pid`) em tópicos MQTT padronizados.
+2. **Controle PI/PID em Malha Fechada (Rastreador Solar)**: O controlador discreto (`backend/core/pid.py` e `esp32_scada.ino`) calcula a velocidade angular para um motor de passo NEMA 17 (`0,45°/passo`, `15°–165°`), ajustando o ângulo de ataque da placa fotovoltaica à posição do Sol e maximizando a potência gerada pela Lei do Cosseno de Lambert.
+3. **Processamento e Supervisão em Tempo Real**: Um driver MQTT em *background* consome `scada/#`, atualiza o estado em memória e encaminha telecomandos em `scada/pid/cmd`.
+4. **Motor de Alarmes**: Cada leitura é comparada contra limites operacionais (`min`, `max`) configurados no catálogo de pontos (`temp_01`: `10.0–60.0 °C`; `tensao_01`: `200.0–240.0 V`; `erro_pid`: `-10.0–10.0 °`, entre outros), classificando o ponto como `normal` ou `alarme`.
+5. **Historiador (*Historian*)**: Todas as leituras são persistidas com timestamp ISO-8601 no banco SQLite (`scada.db`), indexadas por ponto e ordem de chegada para consulta de séries temporais.
+6. **IHM Web Sinótica**: Painel web em modo escuro industrial com diagrama SVG animado do rastreador solar, controles de sintonia `Kp`/`Ki`/`Kd`, simulação de perturbação (vento), cards de status em tempo real e gráficos históricos via Chart.js.
 
 ---
 
@@ -99,6 +100,7 @@ mini-scada/
 │   ├── core/                         # Camada de Domínio SCADA
 │   │   ├── __init__.py
 │   │   ├── alarms.py                 # Motor de avaliação de regras de alarme (limites min/max)
+│   │   ├── pid.py                    # Controlador PI/PID discreto e simulador solar (motor de passo)
 │   │   └── state.py                  # Cache thread-safe do estado atual dos pontos
 │   ├── infrastructure/               # Camada de Infraestrutura (Persistência e Rede)
 │   │   ├── __init__.py
@@ -151,10 +153,15 @@ O servidor separa explicitamente o **estado atual** da planta do **histórico de
 O loop de rede do cliente `paho-mqtt` (`iniciar_mqtt`, com reconexão automática a cada 3 segundos) roda em uma *thread daemon* dedicada (`iniciar_worker_mqtt`), separada do servidor WSGI/HTTP do Flask. Isso garante que a ingestão de telemetria e a geração de logs de alarme continuem operando continuamente independentemente de requisições HTTP na IHM, e que o `use_reloader=False` no `app.py` impeça a inicialização duplicada da conexão MQTT em modo debug.
 
 ### 3.5. Intercambialidade Simulador / Hardware (*Virtual RTU*)
-Tanto `simulator/simulate_sensors.py` quanto `firmware/esp32_scada/esp32_scada.ino` respeitam exatamente o mesmo contrato de tópicos (`scada/temp_01/data` e `scada/tensao_01/data` com payload numérico em texto). Isso permite validar regras de alarme, persistência e visualização web antes do comissionamento do hardware físico.
+Tanto `simulator/simulate_sensors.py` quanto `firmware/esp32_scada/esp32_scada.ino` respeitam exatamente o mesmo contrato de tópicos (`scada/<ponto>/data` para telemetria e `scada/pid/cmd` para telecomandos PI/PID em JSON). Isso permite validar regras de alarme, sintonia de controle, persistência e visualização web antes do comissionamento do hardware físico.
 
-### 3.6. Desacoplamento da IHM Web
-HTML (`templates/index.html`), estilos (`static/css/dashboard.css`) e lógica de cliente (`static/js/dashboard.js`) são mantidos em arquivos separados, consumindo metadados (nome, unidade e faixa operacional) diretamente dos endpoints REST.
+### 3.6. Controle PI/PID do Rastreador Solar (`core/pid.py`)
+- **Atuador (Motor de Passo):** modelado para NEMA 17 com microstepping 1/4 (`0,45°/passo`), limites mecânicos entre `15°` e `165°`, velocidade máxima de `18 °/s` e banda morta (*deadband*) de `0,45°` (1 micropasso) para eliminar vibração em regime permanente.
+- **Malha de Controle:** controlador discreto com ganhos ajustáveis em tempo real (`Kp = 0.30`, `Ki = 0.04`, `Kd = 0.04`, operando como **PI** quando `Kd = 0`) e anti-windup condicional no integrador.
+- **Modelo Fotovoltaico:** calcula a potência gerada pela Lei do Cosseno de Lambert (`P = 500 W * irradiância * cos(θ_sol - θ_placa)`) comparando continuamente contra uma placa fixa a `90°`.
+
+### 3.7. Desacoplamento da IHM Web
+HTML (`templates/index.html`), estilos (`static/css/dashboard.css`) e lógica de cliente (`static/js/dashboard.js`) são mantidos em arquivos separados, consumindo metadados e comandos diretamente dos endpoints REST.
 
 ---
 
@@ -168,6 +175,8 @@ HTML (`templates/index.html`), estilos (`static/css/dashboard.css`) e lógica de
 | `GET` | `/api/pontos` | Lista o último estado conhecido em memória de todos os pontos recebidos (valor, unidade, limites, status e horário). |
 | `GET` | `/api/historico/<ponto>` | Retorna a série temporal em ordem cronológica. Aceita query param `?limite=N` (padrão `50`, máximo `500`). |
 | `GET` | `/api/catalogo` | Retorna os metadados configurados em `CATALOGO_PONTOS`. |
+| `GET` | `/api/pid` | Retorna o estado completo do rastreador solar (ganhos `Kp`/`Ki`/`Kd`, ângulos, passos, erro e potência). |
+| `POST` | `/api/pid` | Atualiza ganhos PI/PID, modo (`auto`/`manual`), posição solar ou aplica perturbação, publicando em `scada/pid/cmd`. |
 
 ### Variáveis de Ambiente (Backend)
 
@@ -176,6 +185,7 @@ HTML (`templates/index.html`), estilos (`static/css/dashboard.css`) e lógica de
 | `MQTT_BROKER` | `localhost` | Endereço do broker MQTT (local ou em nuvem) |
 | `MQTT_PORT` | `1883` | Porta TCP do broker MQTT |
 | `MQTT_TOPICO_BASE` | `scada/#` | Tópico assinado pelo driver MQTT |
+| `MQTT_TOPICO_PID_CMD` | `scada/pid/cmd` | Tópico de telecomando PI/PID publicado pelo servidor |
 | `MQTT_CLIENT_ID` | `scada_backend_<hex>` | Identificador único do cliente MQTT do servidor |
 | `SCADA_DB_PATH` | `backend/scada.db` | Caminho do arquivo SQLite do historiador |
 | `FLASK_HOST` | `0.0.0.0` | Interface de escuta do servidor HTTP |
